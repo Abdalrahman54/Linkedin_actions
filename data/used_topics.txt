@@ -413,5 +413,12 @@
     "post_number": 83,
     "title": "News",
     "summary": "تطوير بنية نماذج ذكاء اصطناعي متكاملة تقنياً لربط الأبحاث النظرية بالتطبيقات العملية المتخصصة بكفاءة تشغيلية عالية."
+  },
+  {
+    "post_number": 84,
+    "date": "2026-12-27",
+    "title": "Cisco acquires 6-month-old AI security startup Crimson Ray for its Splunk unit",
+    "url": "https://www.geekwire.com/2026/cisco-acquires-6-month-old-ai-security-startup-crimson-ray-for-its-splunk-unit/",
+    "summary": "سيسكو تعزز قدرات Splunk بدمج وكلاء الذكاء الاصطناعي (AI Agents) عبر استحواذها على Crimson Ray لأتمتة التحقيق في التهديدات السيبرانية وتقليل زمن الاستجابة."
   }
 ]
