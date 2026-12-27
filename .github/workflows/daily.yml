@@ -2,30 +2,58 @@ name: Daily LinkedIn Agent
 
 on:
   schedule:
+    # Every day at 15:30 UTC = 5:30 PM in Cairo (6:30 PM during summer time).
+    # Format: minute hour day month weekday, always in UTC.
+    # GitHub often starts scheduled runs late, sometimes by hours.
     - cron: '30 15 * * *'
-  
-  workflow_dispatch: # للتشغيل اليدوي للاختبار
+
+  # The "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'post = write and email | dry-run = write only, nothing sent or saved | check = test keys and email login'
+        type: choice
+        default: post
+        options:
+          - post
+          - dry-run
+          - check
+      topic:
+        description: 'Optional: write about this topic instead of searching for one'
+        required: false
+        type: string
+      url:
+        description: 'Optional: source link for that topic'
+        required: false
+        type: string
+
+# Lets the job push the updated memory file back to the repository.
+permissions:
+  contents: write
+
+# Never run two copies at once (they would both edit the memory file).
+concurrency:
+  group: linkedin-agent
+  cancel-in-progress: false
 
 jobs:
   run-agent:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 10
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-      
+        uses: actions/checkout@v7
+
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.10'
-      
+          python-version: '3.12'
+          cache: pip
+
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      
+        run: pip install -r requirements.txt
+
       - name: Run LinkedIn Agent
         env:
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
@@ -33,13 +61,19 @@ jobs:
           SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
           SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
           RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
-        run: |
-          python main.py
-      
+          AGENT_MODE: ${{ inputs.mode }}
+          AGENT_TOPIC: ${{ inputs.topic }}
+          AGENT_TOPIC_URL: ${{ inputs.url }}
+        run: python main.py
+
       - name: Commit memory updates
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add data/used_topics.txt
-          git diff --quiet && git diff --staged --quiet || git commit -m "Update memory: $(date +'%Y-%m-%d %H:%M')"
-          git push
+          git add data/
+          if git diff --staged --quiet; then
+            echo "Nothing new to save"
+          else
+            git commit -m "Update memory: $(date -u +'%Y-%m-%d %H:%M')"
+            git push || (git pull --rebase && git push)
+          fi

@@ -1,91 +1,170 @@
+"""The agent's memory: which topics were already posted, and your style examples."""
+
 import json
 import os
+import re
+from datetime import datetime, timezone
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+# Words too common to say anything about what a title is about.
+STOP_WORDS = {
+    "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of",
+    "with", "by", "from", "up", "about", "new", "latest", "how", "what", "why",
+    "ai", "model",
+}
+
+
+class MemoryFileError(Exception):
+    """The memory file exists but cannot be read as a JSON list."""
+
+
+def normalize_url(url):
+    """Reduce a link to a form where two links to the same page compare equal."""
+    if not url:
+        return ""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    query = urlencode(
+        [(k, v) for k, v in parse_qsl(parts.query) if not k.lower().startswith("utm_")]
+    )
+    path = parts.path.rstrip("/")
+    return host + path + ("?" + query if query else "")
+
+
+def normalize_title(title):
+    """Lowercase a title and drop the "..." search engines add when they cut it."""
+    title = re.sub(r"(\.{3}|…)\s*$", "", (title or "").strip())
+    return re.sub(r"\s+", " ", title).strip().lower()
+
+
+def keywords(title):
+    """The meaningful words of a title: longer than 3 letters, not stop words."""
+    return {
+        word
+        for word in re.findall(r"\w+", (title or "").lower())
+        if len(word) > 3 and word not in STOP_WORDS
+    }
+
 
 class Memory:
-    def __init__(self, filepath='data/used_topics.txt'):
+    def __init__(self, filepath="data/used_topics.txt", similarity_threshold=0.7):
         self.filepath = filepath
+        self.similarity_threshold = similarity_threshold
         self._ensure_file_exists()
-    
+
     def _ensure_file_exists(self):
-        os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
+        folder = os.path.dirname(self.filepath)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
         if not os.path.exists(self.filepath):
-            with open(self.filepath, 'w', encoding='utf-8') as f:
-                json.dump([], f, ensure_ascii=False, indent=2)
-    
+            self._write([])
+
+    def _write(self, entries):
+        # Write to a temporary file first so a crash cannot leave half a file.
+        temp_path = self.filepath + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
+        os.replace(temp_path, self.filepath)
+
     def load_all(self):
-        """قراءة كل البوستات السابقة"""
+        """Every entry in the memory file, oldest first."""
         try:
-            with open(self.filepath, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except:
-            return []
-    
-    def get_style_references(self):
-        """استخراج أول عنصرين فقط للمرجع الأسلوبي"""
-        all_posts = self.load_all()
-        return all_posts[:2] if len(all_posts) >= 2 else all_posts
-    
-    def is_topic_used(self, new_topic, new_summary):
-        """التحقق من عدم تكرار الموضوع"""
-        all_posts = self.load_all()
-        
-        # لو الذاكرة فاضية أو فيها بوستات مثالية فقط
-        if len(all_posts) <= 2:
-            return False
-        
-        new_topic_lower = new_topic.lower()
-        new_summary_lower = new_summary.lower()
-        
-        # كلمات شائعة نتجاهلها
-        stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 
-                     'to', 'for', 'of', 'with', 'by', 'from', 'up', 'about',
-                     'new', 'latest', 'how', 'what', 'why', 'ai', 'model'}
-        
-        for post in all_posts:
-            existing_title = post.get('title', '').lower()
-            existing_summary = post.get('summary', '').lower()
-            
-            # استخراج الكلمات المفتاحية الفعلية
-            new_words = set(word for word in new_topic_lower.split() 
-                          if len(word) > 3 and word not in stop_words)
-            existing_words = set(word for word in existing_title.split() 
-                               if len(word) > 3 and word not in stop_words)
-            
-            # لو مافيش كلمات مفتاحية كافية
-            if len(new_words) < 2 or len(existing_words) < 2:
+            with open(self.filepath, "r", encoding="utf-8") as f:
+                entries = json.load(f)
+        except json.JSONDecodeError as e:
+            # Stopping here matters: carrying on with an empty list would make
+            # the next save overwrite the whole history.
+            raise MemoryFileError(
+                f"{self.filepath} is not valid JSON ({e}). Fix the file or "
+                "restore it from git history before running again."
+            ) from e
+        if not isinstance(entries, list):
+            raise MemoryFileError(f"{self.filepath} must contain a JSON list")
+        return [entry for entry in entries if isinstance(entry, dict)]
+
+    def topics(self):
+        """Entries for posts the agent generated."""
+        return [entry for entry in self.load_all() if "title" in entry]
+
+    def legacy_style_examples(self):
+        """Example posts stored in the memory file (the original layout).
+
+        Older versions kept the user's own posts as the first entries of the
+        memory file, under `post_summary`. They are still read so existing
+        setups keep working; `data/style_examples.txt` is the newer home.
+        """
+        return [
+            entry["post_summary"].strip()
+            for entry in self.load_all()
+            if isinstance(entry.get("post_summary"), str) and entry["post_summary"].strip()
+        ]
+
+    def find_duplicate(self, title, url=""):
+        """Return a short reason if this topic was already used, else None."""
+        new_url = normalize_url(url)
+        new_title = normalize_title(title)
+        new_words = keywords(new_title)
+
+        for entry in self.topics():
+            number = entry.get("post_number", "?")
+
+            if new_url and new_url == normalize_url(entry.get("url", "")):
+                return f"same link as post #{number}"
+
+            old_title = normalize_title(entry.get("title", ""))
+            if new_title and new_title == old_title:
+                return f"same title as post #{number}"
+
+            # Titles with fewer than two meaningful words cannot be compared
+            # word by word; the exact-title check above covers them.
+            old_words = keywords(old_title)
+            if len(new_words) < 2 or len(old_words) < 2:
                 continue
-            
-            # حساب التشابه
-            common_words = new_words.intersection(existing_words)
-            if len(common_words) > 0:
-                similarity = len(common_words) / len(new_words)
-                # لو التشابه أكتر من 70% يبقى مكرر
-                if similarity > 0.7:
-                    return True
-        
-        return False
-    
-    def add_entry(self, title, summary):
-        """إضافة بوست جديد للذاكرة"""
-        all_posts = self.load_all()
-        
+
+            similarity = len(new_words & old_words) / len(new_words)
+            if similarity > self.similarity_threshold:
+                return f"{similarity:.0%} similar to post #{number}"
+
+        return None
+
+    def is_topic_used(self, title, url=""):
+        return self.find_duplicate(title, url) is not None
+
+    def add_entry(self, title, summary, url=""):
+        """Record a generated post so its topic is not picked again."""
+        entries = self.load_all()
         new_entry = {
-            'post_number': len(all_posts) + 1,
-            'title': title,
-            'summary': summary
+            "post_number": len(entries) + 1,
+            "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "title": title,
+            "url": url,
+            "summary": summary,
         }
-        
-        all_posts.append(new_entry)
-        
-        with open(self.filepath, 'w', encoding='utf-8') as f:
-            json.dump(all_posts, f, ensure_ascii=False, indent=2)
-        
+        entries.append(new_entry)
+        self._write(entries)
         return new_entry
-    
-    def get_all_topics(self):
-        """استخراج كل العناوين والملخصات السابقة"""
-        all_posts = self.load_all()
-        topics = []
-        for post in all_posts:
-            topics.append(f"{post.get('title', '')} - {post.get('summary', '')}")
-        return topics
+
+
+def load_style_examples(style_file, memory, limit):
+    """Up to `limit` posts written by the user, used to imitate their style.
+
+    Reads `style_file` (posts separated by a line of three or more dashes).
+    If that file is missing or empty, falls back to the examples stored in the
+    memory file by older versions.
+    """
+    if limit <= 0:
+        return []
+
+    examples = []
+    if style_file and os.path.exists(style_file):
+        with open(style_file, "r", encoding="utf-8") as f:
+            text = f.read()
+        examples = [part.strip() for part in re.split(r"(?m)^\s*-{3,}\s*$", text)]
+        examples = [part for part in examples if part]
+
+    if not examples:
+        examples = memory.legacy_style_examples()
+
+    return examples[:limit]

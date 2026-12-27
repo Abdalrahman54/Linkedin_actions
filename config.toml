@@ -1,0 +1,272 @@
+# ============================================================================
+#  AI LinkedIn Agent - settings
+# ============================================================================
+#  Change a value, save, and the next run uses it. No code changes needed.
+#
+#  - Text goes in "quotes". true / false and numbers do not.
+#  - Lists look like ["one", "two"].
+#  - Every line here shows the default. You can delete any line you do not
+#    need and the default still applies.
+#  - A misspelled option name stops the run with a message naming the mistake.
+#
+#  API keys and email passwords do NOT go in this file. They live in GitHub
+#  Secrets (or a local .env file). See the README.
+# ============================================================================
+
+
+# ----------------------------------------------------------------------------
+#  [search] - where topics come from
+# ----------------------------------------------------------------------------
+[search]
+
+# Where to look for topics, in order. If a source fails or has nothing new,
+# the next one is used.
+#   "feeds"  = news feeds of the sites listed below. Free, no key needed.
+#   "arxiv"  = newest research papers on arxiv.org. Free, no key needed.
+#   "serper" = Google search. Needs SERPER_API_KEY and paid Serper credits.
+# Examples: ["feeds"] = news only, ["arxiv"] = papers only.
+sources = ["feeds", "arxiv"]
+
+# "feeds" source: the sites to follow. Each line is the address of a site's
+# RSS or Atom feed. Add or remove lines to change what the agent writes
+# about. All feeds are read on every run, and one site being down is fine.
+feeds = [
+    "https://openai.com/news/rss.xml",
+    "https://deepmind.google/blog/rss.xml",
+    "https://research.google/blog/rss/",
+    "https://blog.google/technology/ai/rss/",
+    "https://huggingface.co/blog/feed.xml",
+    "https://www.microsoft.com/en-us/research/feed/",
+    "https://aws.amazon.com/blogs/machine-learning/feed/",
+    "https://github.blog/ai-and-ml/feed/",
+    "https://feed.infoq.com/ai-ml-data-eng/",
+    "https://thenewstack.io/category/ai/feed/",
+    "https://the-decoder.com/feed/",
+    "https://techcrunch.com/category/artificial-intelligence/feed/",
+    "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+    "https://arstechnica.com/ai/feed/",
+    "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+]
+
+# "arxiv" and "serper" sources: search phrases. A few are picked at random on
+# each run, so a longer list means more variety.
+queries = [
+    "new NLP models",
+    "LLMs breakthrough",
+    "AI agents updates",
+    "LLM tokenization",
+    "transformer models",
+    "large language models",
+    "embedding models",
+    "fine tuning LLMs",
+    "generative AI news",
+]
+
+# How many phrases to search per run ("arxiv" and "serper"). On Serper each
+# search uses 1 credit.
+queries_per_run = 3
+
+# Serper only:
+# "news" = news articles (best for "what happened this week").
+# "web"  = normal Google results (more papers, docs and blog posts).
+type = "news"
+
+# How recent a result must be: "day", "week", "month", "year" or "any".
+freshness = "week"
+
+# Results taken per search, or newest stories taken per feed (1 to 10).
+results_per_query = 10
+
+# Serper only: Google country and language used for the search.
+country = "us"
+language = "en"
+
+# arXiv only: subject areas to search. cs.CL = language, cs.AI = AI in
+# general, cs.LG = machine learning. Full list: https://arxiv.org/category_taxonomy
+arxiv_categories = ["cs.CL", "cs.AI", "cs.LG"]
+
+# Serper only: one random angle is added to each search phrase, e.g.
+# "AI agents updates" + "security risks". Use [] to turn angles off.
+angles = [
+    "performance bottlenecks",
+    "architecture decisions",
+    "scaling challenges",
+    "latency optimization",
+    "production failures",
+    "cost efficiency",
+    "enterprise integration",
+    "security risks",
+    "evaluation strategies",
+    "memory management",
+]
+
+# "arxiv" and "serper" sources: sites you trust. Topics from these sites are
+# picked before any others. (Sites in "feeds" above always count as trusted.)
+# An entry ending in a dot, like "blog.", matches any address containing
+# that part (blog.google, blog.example.com, ...).
+trusted_domains = [
+    "arxiv.org",
+    "github.com",
+    "huggingface.co",
+    "openai.com",
+    "anthropic.com",
+    "google.com",
+    "deepmind.google",
+    "microsoft.com",
+    "research.",
+    "papers.",
+    "blog.",
+    "techcrunch.com",
+    "theverge.com",
+    "venturebeat.com",
+    "arstechnica.com",
+    "wired.com",
+    "technologyreview.com",
+    "infoq.com",
+    "mit.edu",
+    "stanford.edu",
+]
+
+# true  = use ONLY trusted sites (the run stops if none has a new topic).
+# false = prefer trusted sites, fall back to other sites.
+trusted_only = false
+
+# Sites to never use, e.g. ["medium.com", "example.com"].
+blocked_domains = []
+
+# A result is kept only if its title or description contains at least one of
+# these words. This filters out off-topic results. Use [] to keep everything.
+required_keywords = [
+    "AI",
+    "LLM",
+    "LLMs",
+    "NLP",
+    "GPT",
+    "model",
+    "models",
+    "agent",
+    "agents",
+    "machine learning",
+    "neural",
+    "transformer",
+    "transformers",
+    "embedding",
+    "embeddings",
+    "fine-tuning",
+]
+
+# Skip results whose title is shorter than this many words (such as "News").
+min_title_words = 3
+
+
+# ----------------------------------------------------------------------------
+#  [post] - how the post is written
+# ----------------------------------------------------------------------------
+[post]
+
+# Any language or dialect: "Egyptian Arabic", "Modern Standard Arabic",
+# "Saudi Arabic", "English", "French", ...
+language = "Egyptian Arabic"
+
+# Keep technical words in English inside the text (model, tokens, fine-tuning).
+mix_english_terms = true
+
+# One sentence describing the voice of the post.
+tone = "Make it feel like an engineer talking to engineers"
+
+# Number of paragraphs: a single number like "3" or a range like "4-5".
+paragraphs = "4-5"
+
+# false = no punctuation at all (dots, commas, brackets are also removed from
+#         the model's answer, so the rule always holds).
+# true  = normal punctuation.
+punctuation = false
+
+# Allow emojis in the post.
+emojis = false
+
+# Start with a strong opening line that makes people stop scrolling.
+hook = true
+
+# Hashtags added on the last line. Use [] for none.
+hashtags = ["#AI", "#NLP", "#LLMs", "#MachineLearning"]
+
+# Put the source link under the post. Set to false if you prefer to add the
+# link yourself in the first comment (the link is still in the email).
+include_source_link = true
+
+# How many different drafts to write about the same topic (1 to 5).
+# With 2 or more, the email contains all of them and you pick your favorite.
+variants = 1
+
+# Anything else you want the model to follow, in plain words. Example:
+# extra_instructions = "End with one practical takeaway for backend engineers"
+extra_instructions = ""
+
+# Advanced: path to your own prompt file. When set, it replaces the built-in
+# prompt completely. See "Writing your own prompt" in the README.
+prompt_file = ""
+
+
+# ----------------------------------------------------------------------------
+#  [model] - which AI model writes the post (through openrouter.ai)
+# ----------------------------------------------------------------------------
+[model]
+
+# Model name exactly as shown on https://openrouter.ai/models
+name = "google/gemini-3-flash-preview"
+
+# Tried in order if the main model fails (removed, overloaded, ...).
+fallbacks = ["google/gemini-3.1-flash-lite"]
+
+# 0 = predictable, 1 = more creative. Allowed: 0 to 2.
+temperature = 0.7
+
+# Upper limit on the length of the model's answer.
+max_tokens = 1000
+
+
+# ----------------------------------------------------------------------------
+#  [memory] - avoiding repeats and copying your style
+# ----------------------------------------------------------------------------
+[memory]
+
+# File that records every topic already used.
+file = "data/used_topics.txt"
+
+# A new title counts as a repeat when more than this share of its important
+# words appeared in an earlier title. Lower = stricter. Allowed: 0 to 1.
+similarity_threshold = 0.7
+
+# File with posts YOU wrote, separated by a line containing only ---
+style_file = "data/style_examples.txt"
+
+# How many of those posts to show the model (0 = do not imitate a style).
+style_examples = 2
+
+
+# ----------------------------------------------------------------------------
+#  [email] - how the draft reaches you
+# ----------------------------------------------------------------------------
+[email]
+
+# false = do not send email (the post still appears in the run log).
+enabled = true
+
+# The email subject is: <subject_prefix>: <topic title>
+subject_prefix = "LinkedIn Post"
+
+# Mail server. The defaults are for Gmail. Port 465 switches to SSL.
+smtp_host = "smtp.gmail.com"
+smtp_port = 587
+
+
+# ----------------------------------------------------------------------------
+#  [output] - keeping copies
+# ----------------------------------------------------------------------------
+[output]
+
+# true = also save every post as a file, e.g. data/posts/2026-12-27.md
+# (on GitHub the file is committed to your repository with the memory).
+save_posts = false
+posts_dir = "data/posts"

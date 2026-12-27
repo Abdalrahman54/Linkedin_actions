@@ -22,9 +22,13 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Env files
+# Env files (real keys and passwords - never commit these)
 .env
 .env.local
+
+# Local scratch notebooks (they tend to end up with keys pasted in)
+*.ipynb
+.ipynb_checkpoints/
 
 # Logs
 *.log
