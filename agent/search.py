@@ -11,6 +11,7 @@ import random
 import re
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from itertools import zip_longest
@@ -36,9 +37,18 @@ ARXIV_URL = "https://export.arxiv.org/api/query"
 ARXIV_PAUSE_SECONDS = 3
 
 ATOM = "{http://www.w3.org/2005/Atom}"
+# RSS 1.0, the older format some journals and science sites still use.
+RSS1 = "{http://purl.org/rss/1.0/}"
 RSS_FULL_TEXT = "{http://purl.org/rss/1.0/modules/content/}encoded"
-# Some sites refuse the default Python client name.
-FEED_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; feed-reader)"}
+DC_DATE = "{http://purl.org/dc/elements/1.1/}date"
+FEED_HEADERS = {
+    # Some sites refuse the default Python client name.
+    "User-Agent": "Mozilla/5.0 (compatible; feed-reader)",
+    "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8",
+}
+FEED_TIMEOUT_SECONDS = 15
+# Feeds are read side by side, so 100+ sites take seconds instead of minutes.
+FEED_WORKERS = 16
 # Feeds may carry a whole article; this much is plenty for the model.
 SNIPPET_LIMIT = 1500
 
@@ -81,6 +91,9 @@ def parse_date(text):
             when = parsedate_to_datetime(text)
         except (TypeError, ValueError):
             return None
+    if when.year < 1990:
+        # Some sites write year 1 where a story has no date.
+        return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return when
@@ -99,6 +112,15 @@ def without_tracking(url):
 def site_name(url):
     host = urlsplit(url).netloc.lower()
     return host[4:] if host.startswith("www.") else host
+
+
+def first_text(element, *tags):
+    """The text of the first of these child tags that is present and not empty."""
+    for tag in tags:
+        text = element.findtext(tag)
+        if text and text.strip():
+            return text
+    return ""
 
 
 class SearchEngine:
@@ -169,6 +191,27 @@ class SearchEngine:
     # Asking each source
     # ------------------------------------------------------------------
 
+    def _ask(self, query):
+        """One request: (results, None) when it worked, (None, reason) when not."""
+        try:
+            return self.search(query), None
+        except SearchError as e:
+            return None, str(e)
+        except Exception as e:
+            if self.source != "feeds":
+                raise
+            # A site can publish anything at its feed address, and one odd
+            # feed must not stop a run that reads a hundred others.
+            return None, f"{site_name(query)} sent a feed that cannot be used ({type(e).__name__})"
+
+    def _ask_all(self, queries):
+        """Ask everything, in order. Feeds are read side by side; searches are
+        sent one at a time (arXiv asks for a pause, Serper charges per search)."""
+        if self.source == "feeds" and len(queries) > 1:
+            with ThreadPoolExecutor(max_workers=FEED_WORKERS) as pool:
+                return list(pool.map(self._ask, queries))
+        return [self._ask(query) for query in queries]
+
     def search(self, query):
         """Ask the source once and return its results as topic dictionaries."""
         if self.source == "feeds":
@@ -184,14 +227,20 @@ class SearchEngine:
     def _read_feed(self, url):
         """The newest stories of one RSS or Atom feed."""
         site = site_name(url)
-        try:
-            response = requests.get(url, headers=FEED_HEADERS, timeout=20)
-        except requests.RequestException as e:
-            raise SearchError(f"could not reach {site}: {e}") from e
+        for attempt in (1, 2):
+            try:
+                response = requests.get(url, headers=FEED_HEADERS, timeout=FEED_TIMEOUT_SECONDS)
+                break
+            except requests.Timeout as e:
+                raise SearchError(f"{site} took too long to answer") from e
+            except requests.RequestException as e:
+                # A dropped connection usually works on the second try.
+                if attempt == 2:
+                    raise SearchError(f"could not reach {site} ({type(e).__name__})") from e
         if response.status_code != 200:
             raise SearchError(f"{site} answered {response.status_code}")
         try:
-            root = ET.fromstring(response.content)
+            root = ET.fromstring(response.content.strip())
         except ET.ParseError as e:
             raise SearchError(f"{site} did not send a readable feed") from e
 
@@ -204,19 +253,26 @@ class SearchEngine:
                     links[0].get("href", "") if links else "",
                 )
                 stories.append((
-                    entry.findtext(ATOM + "published") or entry.findtext(ATOM + "updated"),
+                    first_text(entry, ATOM + "published", ATOM + "updated"),
                     entry.findtext(ATOM + "title"),
                     link,
                     entry.findtext(ATOM + "summary"),
                     entry.findtext(ATOM + "content"),
                 ))
         else:
-            for item in root.iter("item"):
+            # RSS 2.0 tags have no namespace; RSS 1.0 puts the same tags in one.
+            ns = "" if root.find(".//item") is not None else RSS1
+            for item in root.iter(ns + "item"):
+                link = first_text(item, ns + "link")
+                if not link:
+                    # The id of a story is often, but not always, its address.
+                    guid = first_text(item, "guid").strip()
+                    link = guid if guid.startswith(("http://", "https://")) else ""
                 stories.append((
-                    item.findtext("pubDate"),
-                    item.findtext("title"),
-                    item.findtext("link") or item.findtext("guid"),
-                    item.findtext("description"),
+                    first_text(item, ns + "pubDate", DC_DATE),
+                    item.findtext(ns + "title"),
+                    link,
+                    item.findtext(ns + "description"),
                     item.findtext(RSS_FULL_TEXT),
                 ))
 
@@ -397,16 +453,27 @@ class SearchEngine:
         passed the filters. Raises SearchError only if every request failed,
         so one site being down does not stop the run.
         """
+        queries = self.pick_queries(use_angles)
         batches, errors = [], []
-        for query in self.pick_queries(use_angles):
-            label = site_name(query) if self.source == "feeds" else f"'{query}'"
-            try:
-                found = self.search(query)
-                print(f"      {label}: {len(found)} result(s)")
+        for query, (found, error) in zip(queries, self._ask_all(queries)):
+            if error:
+                errors.append(error)
+            else:
                 batches.append(found)
-            except SearchError as e:
-                print(f"      {label}: failed - {e}")
-                errors.append(str(e))
+
+            # With a hundred feeds, one line per feed would bury the log, so
+            # only the feeds that failed are named.
+            if self.source == "feeds":
+                if error:
+                    print(f"      skipped: {error}")
+            elif error:
+                print(f"      '{query}': failed - {error}")
+            else:
+                print(f"      '{query}': {len(found)} result(s)")
+
+        if self.source == "feeds" and queries:
+            print(f"      {len(batches)} of {len(queries)} feeds answered, "
+                  f"{sum(len(batch) for batch in batches)} recent stories")
 
         if errors and not batches:
             raise SearchError(errors[0])
@@ -444,12 +511,10 @@ class SearchEngine:
 
         feeds = self._all_feeds()
         unreadable, first_error = [], ""
-        for url in feeds:
-            try:
-                self._read_feed(url)
-            except SearchError as e:
+        for url, (_, error) in zip(feeds, self._ask_all(feeds)):
+            if error:
                 unreadable.append(site_name(url))
-                first_error = first_error or str(e)
+                first_error = first_error or error
         if len(unreadable) == len(feeds):
             raise SearchError(f"none of the {len(feeds)} feeds could be read ({first_error})")
 

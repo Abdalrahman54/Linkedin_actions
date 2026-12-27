@@ -8,7 +8,7 @@ Every day this agent finds something new in AI, writes a LinkedIn post about it 
 - Learns your style from posts you wrote.
 - Remembers every topic it used, so it does not repeat itself.
 - Runs by itself on **GitHub Actions**. No server, nothing to keep open.
-- **Free topic sources**: news feeds of AI sites and arXiv papers, no search key needed. The only paid part is the AI model, at well under one US cent per post.
+- **Free topic sources**: the news feeds of more than 200 AI sites, plus arXiv papers. No search key needed. The only paid part is the AI model, at well under one US cent per post.
 - Everything is adjustable from one file, [config.toml](config.toml), without touching code.
 
 > The agent **never posts to LinkedIn**. It only sends you a draft by email.
@@ -46,7 +46,7 @@ flowchart LR
     D --> E[Save the topic<br>to memory]
 ```
 
-1. **Search.** It reads the news feeds of the AI sites you follow (OpenAI, Google, Hugging Face, TechCrunch and others). If none of them has anything new, it looks at the newest research papers on [arXiv](https://arxiv.org). Both are free and need no key.
+1. **Search.** It reads the news feeds of the AI sites you follow: [more than 200 by default](#the-sites-it-follows), from OpenAI and Google DeepMind to TechCrunch and MIT. If none of them has anything new, it looks at the newest research papers on [arXiv](https://arxiv.org). Both are free and need no key.
 2. **Filter.** Off-topic stories, blocked sites and titles like "News" are dropped.
 3. **Check memory.** Anything already posted (same link, same title, or a very similar title) is skipped.
 4. **Write.** An AI model (through [OpenRouter](https://openrouter.ai)) writes the post, following your rules and imitating your example posts.
@@ -159,7 +159,7 @@ Open [config.toml](config.toml), change a value, save. Every option is explained
 | Option | Default | What it does |
 |---|---|---|
 | `sources` | `["feeds", "arxiv"]` | Where to look, in order. `feeds` = news feeds of the sites you list (free). `arxiv` = newest research papers (free). `serper` = Google search (paid, needs a key). If one fails or has nothing new, the next is used |
-| `feeds` | 15 AI sites | The sites to follow, as RSS/Atom feed addresses. **Change these to change what the agent writes about** |
+| `feeds` | [224 feeds of AI sites](#the-sites-it-follows) | The sites to follow, as RSS/Atom feed addresses. **Change these to change what the agent writes about** |
 | `queries` | 9 AI phrases | Search phrases for `arxiv` and `serper` |
 | `queries_per_run` | `3` | How many phrases to search each run (`arxiv` and `serper`). On Serper, each search costs 1 credit |
 | `freshness` | `"week"` | How recent results must be: `day`, `week`, `month`, `year`, `any` |
@@ -171,8 +171,24 @@ Open [config.toml](config.toml), change a value, save. Every option is explained
 | `trusted_domains` | 20 sites | For `arxiv` and `serper`: topics from these sites are picked first. Sites in `feeds` always count as trusted |
 | `trusted_only` | `false` | `true` = use only trusted sites |
 | `blocked_domains` | `[]` | Sites to never use |
-| `required_keywords` | AI words | A result must mention at least one of these. `[]` keeps everything |
+| `required_keywords` | 29 AI words | A result must mention at least one of these (AI, LLM, ChatGPT, model, agent, ...). `[]` keeps everything |
 | `min_title_words` | `3` | Skip results with very short titles |
+
+#### The sites it follows
+
+The default `feeds` list has **224 feeds from more than 200 different sites**. All of them are read on every run, which takes about a minute. The full list is in [config.toml](config.toml), grouped like this:
+
+| Group | Feeds | Examples |
+|---|---|---|
+| AI labs and big tech | 29 | OpenAI, Google DeepMind, Google Research, Hugging Face, Microsoft Research, AWS, NVIDIA, Apple, Meta, IBM, Mistral |
+| AI tools, infrastructure and open source | 46 | Databricks, Cloudflare, PyTorch, TensorFlow, Ollama, Pinecone, Qdrant, Weaviate, Docker, GitLab, Netflix |
+| AI news | 68 | TechCrunch, The Verge, Ars Technica, MIT Technology Review, Wired, The Decoder, InfoQ, MarkTechPost, IEEE Spectrum, ZDNET |
+| Research groups, universities and AI policy | 20 | Berkeley BAIR, MIT News, CMU, Cambridge, Toronto, METR, Epoch AI, AI Now, CSET |
+| Newsletters and expert blogs | 61 | Import AI, Last Week in AI, Latent Space, The Sequence, One Useful Thing, Simon Willison, Sebastian Raschka |
+
+Every address was tested in December 2026: it answered, and the site had published something in the previous two months. Sites change, so some will stop working over time. That is harmless: a feed that does not answer is skipped and named in the log as `skipped: ...`. Delete its line from `feeds` if it keeps failing.
+
+Sites with no feed of their own (Anthropic, for example) cannot be listed. Their news still reaches the agent through the news sites.
 
 #### `[post]` — how the post is written
 
@@ -256,6 +272,8 @@ variants = 3
 ```
 
 **Follow another site.** Add its feed address to `feeds`. Most sites have one: look for an RSS link, or try the site address followed by `/feed` or `/rss`. Run `python main.py --check` afterwards; it tells you how many feeds could be read.
+
+**Follow fewer sites.** Delete the lines you do not want from `feeds` in [config.toml](config.toml). For example, keep only the "AI labs and big tech" group if you want posts about official announcements only.
 
 **Only news, never papers**
 
@@ -373,7 +391,7 @@ Start with `python main.py --check` (or mode `check` on GitHub). It tells you wh
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `some-site.com: failed - some-site.com answered 429` (or 403, 503) | One site refused the request or is down right now | Nothing. The other feeds are used. If a site fails every day, remove it from `feeds` |
+| `skipped: some-site.com answered 429` (or 403, 503, `could not reach`, `took too long`) | One site refused the request or is down right now | Nothing. The other feeds are used. If a site fails every day, remove it from `feeds` |
 | `Search failed: ...` | Every source in `sources` failed | Read the reason after each source name. It is usually a network problem: run it again |
 | `serper is not usable right now: ... Not enough credits` | Your Serper credits are used up | Remove `"serper"` from `sources`, or buy credits. The agent already carries on with the other sources |
 | `Writing failed: ... HTTP 402` | No OpenRouter credit | Add credit on openrouter.ai, or switch to a `:free` model |

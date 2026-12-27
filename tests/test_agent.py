@@ -9,9 +9,11 @@ import random
 import smtplib
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
+from urllib.parse import urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -162,6 +164,14 @@ class ConfigTests(TempDirTest):
         # config.toml documents every option with its default; if the two
         # drift apart the README and the comments become wrong.
         self.assertEqual(load_config(os.path.join(ROOT, "config.toml")), DEFAULTS)
+
+    def test_default_feeds_cover_more_than_100_different_sites(self):
+        feeds = DEFAULTS["search"]["feeds"]
+        self.assertEqual(len(feeds), len(set(feeds)), "a feed is listed twice")
+        for url in feeds:
+            self.assertRegex(url, r"^https://[^/\s]+\.[a-z]+/\S*$")
+        sites = {urlsplit(url).netloc.removeprefix("www.") for url in feeds}
+        self.assertGreater(len(sites), 100)
 
     def test_partial_file_overrides_only_what_it_names(self):
         path = self.write("c.toml", '[post]\nlanguage = "English"\nvariants = 3\n')
@@ -423,6 +433,96 @@ class SearchTests(unittest.TestCase):
                 with self.assertRaisesRegex(SearchError, expected):
                     self.engine("feeds").search("https://s.example/feed")
 
+    def test_dropped_connection_is_tried_again_but_a_slow_site_is_not(self):
+        import requests as real_requests
+        good = rss_answer(story("An AI story today", "https://s.example/1"))
+        dropped = real_requests.ConnectionError("connection reset")
+        with mock.patch("requests.get", side_effect=[dropped, good]) as get:
+            found = self.engine("feeds").search("https://s.example/feed")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(get.call_count, 2)
+
+        with mock.patch("requests.get", side_effect=dropped) as get:
+            with self.assertRaisesRegex(SearchError, r"could not reach s.example \(ConnectionError\)"):
+                self.engine("feeds").search("https://s.example/feed")
+        self.assertEqual(get.call_count, 2)
+
+        with mock.patch("requests.get", side_effect=real_requests.ReadTimeout("slow")) as get:
+            with self.assertRaisesRegex(SearchError, "s.example took too long to answer"):
+                self.engine("feeds").search("https://s.example/feed")
+        self.assertEqual(get.call_count, 1)
+
+    def test_rss_1_feed_with_dc_date(self):
+        stamp = feed_date(1).strftime("%Y-%m-%dT%H:%M:%SZ")
+        answer = xml_response(
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+            'xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            "<channel><title>Journal</title></channel>"
+            "<item><title>A journal paper about LLMs</title><link>https://j.example/1</link>"
+            f"<description>Abstract text</description><dc:date>{stamp}</dc:date></item>"
+            "<item><title>An old journal paper</title><link>https://j.example/2</link>"
+            "<dc:date>2020-01-01T00:00:00Z</dc:date></item></rdf:RDF>"
+        )
+        with mock.patch("requests.get", return_value=answer):
+            found = self.engine("feeds").search("https://j.example/rss")
+        self.assertEqual([t["link"] for t in found], ["https://j.example/1"])
+        self.assertEqual(found[0]["title"], "A journal paper about LLMs")
+        self.assertEqual(found[0]["snippet"], "Abstract text")
+        self.assertRegex(found[0]["date"], r"^\d{4}-\d{2}-\d{2}$")
+
+    def test_story_id_becomes_the_link_only_when_it_is_an_address(self):
+        answer = rss_answer(
+            {"title": "AI story whose id is its address", "guid": "https://s.example/1", "days_old": 0},
+            {"title": "AI story whose id is a code", "guid": "post-4821", "days_old": 1},
+        )
+        with mock.patch("requests.get", return_value=answer), mock.patch("builtins.print"):
+            found = self.engine("feeds").search("https://s.example/feed")
+            usable = self.engine("feeds", feeds=["https://s.example/feed"]).find_topics()
+        self.assertEqual([t["link"] for t in found], ["https://s.example/1", ""])
+        self.assertEqual([t["link"] for t in usable], ["https://s.example/1"])
+
+    def test_placeholder_date_counts_as_no_date(self):
+        answer = xml_response(
+            '<feed xmlns="http://www.w3.org/2005/Atom">'
+            "<entry><title>Story dated year one</title><updated>0001-01-01T00:00:00Z</updated>"
+            '<link href="https://b.example/1"/></entry></feed>'
+        )
+        with mock.patch("requests.get", return_value=answer):
+            found = self.engine("feeds").search("https://b.example/atom.xml")
+        self.assertEqual([(t["link"], t["date"]) for t in found], [("https://b.example/1", "")])
+
+    def test_feeds_are_read_at_the_same_time(self):
+        # Each read waits for another one to be in progress, so reading one
+        # feed after the other would time out here.
+        together = threading.Barrier(2, timeout=10)
+
+        def answer(url, **kwargs):
+            together.wait()
+            site = url.split("/")[2]
+            return rss_answer(story(f"AI story from {site}", f"https://{site}/1"))
+
+        feeds = ["https://a.example/f", "https://b.example/f"]
+        with mock.patch("requests.get", side_effect=answer), mock.patch("builtins.print"):
+            topics = self.engine("feeds", feeds=feeds).find_topics()
+        self.assertEqual(len(topics), 2)
+
+    def test_many_feeds_give_a_short_report_and_an_odd_feed_is_skipped(self):
+        def answer(url, **kwargs):
+            if "odd" in url:
+                raise RuntimeError("something no feed should do")
+            site = url.split("/")[2]
+            return rss_answer(story(f"AI story from {site}", f"https://{site}/1", days_old=0))
+
+        feeds = [f"https://site{n}.example/f" for n in range(40)] + ["https://odd.example/f"]
+        with mock.patch("requests.get", side_effect=answer), mock.patch("builtins.print") as shown:
+            topics = self.engine("feeds", feeds=feeds).find_topics()
+        self.assertEqual(len(topics), 40)
+        lines = [call.args[0].strip() for call in shown.call_args_list]
+        self.assertEqual(sorted(lines), [
+            "40 of 41 feeds answered, 40 recent stories",
+            "skipped: odd.example sent a feed that cannot be used (RuntimeError)",
+        ])
+
     def test_every_feed_is_read_once_per_run(self):
         engine = self.engine("feeds", feeds=["https://a.example/f", "https://b.example/f", "https://a.example/f"])
         self.assertFalse(engine.exhausted)
@@ -639,10 +739,12 @@ class SearchTests(unittest.TestCase):
         answer = news_answer(
             article("Retail email campaign maintains gains", "https://a.example/1", snippet="Sales"),
             article("Fine-tuning guide for small teams", "https://a.example/2", snippet="Tips"),
+            article("How A.I. is changing the newsroom", "https://a.example/3", snippet="Report"),
+            article("Geminid meteor shower peaks tonight", "https://a.example/4", snippet="Sky"),
         )
         with mock.patch("requests.post", return_value=answer), mock.patch("builtins.print"):
             topics = self.engine(queries_per_run=1).find_topics()
-        self.assertEqual([t["link"] for t in topics], ["https://a.example/2"])
+        self.assertEqual([t["link"] for t in topics], ["https://a.example/2", "https://a.example/3"])
 
     def test_domain_matching(self):
         engine = self.engine()
