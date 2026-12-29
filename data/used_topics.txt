@@ -427,5 +427,12 @@
     "title": "Extraction Models vs. Cheap LLMs: What You Get for the Lower Price",
     "url": "https://towardsdatascience.com/extraction-models-vs-cheap-llms-what-you-get-for-the-lower-price/",
     "summary": "تفضيل نماذج الاستخراج المتخصصة (Dedicated Models) على الـ LLMs الرخيصة لضمان دقة البيانات الهيكلية وتجنب أخطاء الـ Schema في بيئات الإنتاج."
+  },
+  {
+    "post_number": 86,
+    "date": "2026-12-29",
+    "title": "🔮 Solar after sunset",
+    "url": "https://www.exponentialview.co/p/solar-after-sunset",
+    "summary": "ضرورة تغيير نماذج توقع تكاليف تخزين الطاقة بالاعتماد على منحنيات التعلم الخاصة بكل تكنولوجيا بدلاً من التعميم، خاصة مع صعود بطاريات الشبكات الثابتة كمحرك جديد للابتكار."
   }
 ]
