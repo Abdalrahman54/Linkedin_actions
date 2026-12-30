@@ -434,5 +434,12 @@
     "title": "🔮 Solar after sunset",
     "url": "https://www.exponentialview.co/p/solar-after-sunset",
     "summary": "ضرورة تغيير نماذج توقع تكاليف تخزين الطاقة بالاعتماد على منحنيات التعلم الخاصة بكل تكنولوجيا بدلاً من التعميم، خاصة مع صعود بطاريات الشبكات الثابتة كمحرك جديد للابتكار."
+  },
+  {
+    "post_number": 87,
+    "date": "2026-12-30",
+    "title": "Stony Brook University, OpenAI Research AI's Impact on Creativity",
+    "url": "https://www.govtech.com/education/higher-ed/stony-brook-university-openai-research-ais-impact-on-creativity",
+    "summary": "دراسة علمية بين OpenAI وجامعة ستوني بروك لتقييم تأثير النماذج اللغوية الكبيرة على الأصالة والإبداع البشري تقنياً."
   }
 ]
