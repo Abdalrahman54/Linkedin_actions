@@ -441,5 +441,12 @@
     "title": "Stony Brook University, OpenAI Research AI's Impact on Creativity",
     "url": "https://www.govtech.com/education/higher-ed/stony-brook-university-openai-research-ais-impact-on-creativity",
     "summary": "دراسة علمية بين OpenAI وجامعة ستوني بروك لتقييم تأثير النماذج اللغوية الكبيرة على الأصالة والإبداع البشري تقنياً."
+  },
+  {
+    "post_number": 88,
+    "date": "2026-12-31",
+    "title": "E2B vs. Modal for AI Agents",
+    "url": "https://e2b.dev/resources/e2b-vs-modal-for-ai-agents",
+    "summary": "مقارنة تقنية بين E2B وModal من حيث المعمارية وإدارة الـ state لتحديد البنية التحتية الأنسب لتشغيل الـ AI agents."
   }
 ]
