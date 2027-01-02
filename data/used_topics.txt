@@ -455,5 +455,12 @@
     "title": "3 Claude Skills Every Data Scientist Needs in 2027",
     "url": "https://towardsdatascience.com/3-claude-skills-every-data-scientist-needs-in-2027/",
     "summary": "تحول التعامل مع الـ LLMs من مجرد prompt engineering إلى عملية software engineering متكاملة تعتمد على الـ documentation والـ evaluation الدقيق لضمان جودة الـ production."
+  },
+  {
+    "post_number": 90,
+    "date": "2027-01-02",
+    "title": "Google suffers ‘cyber intrusion’ over Christmas, Gemini Carbon & Hydrogen code stolen",
+    "url": "https://9to5google.com/2026/12/29/google-intrusion-gemini-copied/",
+    "summary": "تسريب الكود المصدري لنماذج Gemini 4 يكشف أسرار البنية التحتية والمنطق البرمجي لجوجل، مما يهدد ملكيتها الفكرية ويفتح الباب للهندسة العكسية."
   }
 ]
